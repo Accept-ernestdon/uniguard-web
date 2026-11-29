@@ -1,68 +1,93 @@
 # UniGuard — Secure University Management System
 
-A responsive university management web application built with Next.js, TypeScript and Supabase. Brand: **Manage. Protect. Empower.**
+**Version:** 2.1.0  
+**Tagline:** Manage. Protect. Empower.
 
-## Important project status
+UniGuard is a Next.js + Supabase university management project. This package upgrades the original academic workspace while preserving its Supabase project, existing schema, authentication identities, and TOTP setup.
 
-The supplied dashboard is a polished interactive frontend. The student add/search/export interactions currently use in-browser demo data. They are not yet persisted to a database. Supabase authentication is wired for passwordless email sign-in once credentials are supplied. Apply the SQL schema and complete the role bootstrap before using real university data. Dashboard figures are illustrative sample figures and must not be presented as verified institutional statistics.
+## Included capabilities
+
+- Supabase email/password authentication with mandatory TOTP enrollment/verification before the workspace is rendered.
+- Database-backed dashboard totals for students, staff, departments, courses, registrations, and profiles (subject to the signed-in user's RLS visibility).
+- Database CRUD screens for students, staff, departments, courses, and registrations.
+- Existing profile management for roles and account activation. Creating Auth identities is deliberately not exposed in the browser; provision identities through Supabase Auth first.
+- Student soft-archive and restore (requires the v2 SQL migration).
+- PostgreSQL academic audit log viewer for Super Admin accounts.
+- Configuration snapshots containing department definitions and profile role mappings only; JSON export is available. A protected AAL2 Super Admin restore operation restores department definitions only.
+- A clear handoff to Supabase Auth logs for provider-level login activity. The browser client cannot safely read internal Auth event logs.
+- Responsive interface and CSV export for academic tables.
 
 ## Requirements
 
-- Windows 11
-- Node.js 20.9+ (Node 22 recommended)
-- Git
-- GitHub account
-- Vercel account
-- Supabase account (free tier is sufficient for a classroom prototype)
+- Node.js 20.9+ (Node 22 LTS recommended)
+- npm
+- Existing Supabase project with the original UniGuard schema applied
 
-## Run locally (Windows PowerShell)
+## Local setup
 
-```powershell
-# Extract the project, then open PowerShell in the uniguard folder
-npm install
-Copy-Item .env.example .env.local
-npm run dev
+1. Extract the ZIP.
+2. Open a terminal in the `uniguard` folder.
+3. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+4. Copy `.env.example` to `.env.local` and set the values:
+
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+   ```
+
+   The value can be the Supabase publishable key or legacy anon key. Never put a `service_role` or secret key in a `NEXT_PUBLIC_` variable.
+
+5. In Supabase SQL Editor, run **once**:
+
+   `supabase/migrations/20261129_uniguard_v2_upgrade.sql`
+
+   This is an additive migration for the existing schema. Do not rerun `supabase/schema.sql` on the existing project. The migration adds recoverable student archive fields, indexes, audit redaction for the placeholder phone field, a last-active-Super-Admin lockout guard, and a protected department-only restore RPC with restore-event logging. It does not drop data or recreate accounts.
+
+6. In Supabase Authentication → URL Configuration, add your local URL (for example `http://localhost:3000`) to the allowed redirect URLs.
+7. Ensure the first administrator's `profiles` row exists, has `role = 'super_admin'`, and `is_active = true`. TOTP is required by the app.
+8. Start the app:
+
+   ```bash
+   npm run dev
+   ```
+
+9. Open `http://localhost:3000`.
+
+## Build and deploy
+
+```bash
+npm run lint
+npm run build
+npm run start
 ```
 
-Open http://localhost:3000.
+Deploy the `uniguard` project root to Vercel. Configure the two environment variables above in Vercel for Production (and Preview if needed). Add the deployed domain to Supabase Auth's allowed redirect URLs. Do not commit `.env.local`.
 
-## Supabase setup
+## Important security and scope notes
 
-1. Create a Supabase project at https://supabase.com/dashboard.
-2. In Project Settings → API, copy the Project URL and anon/public key.
-3. Add them to `.env.local` as `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Open SQL Editor and run `supabase/schema.sql`.
-5. Create the first administrator securely. Do not allow public self-registration as Super Admin. For a course demo, create an Auth user in Supabase Authentication and then insert a matching profile with role `super_admin` using the SQL editor, after verifying the user UUID.
-6. In Authentication → URL Configuration, set the local and deployed Site URL / redirect URLs.
-7. Enable and test MFA/TOTP in Supabase Auth if the project plan and configuration support it. Email OTP / magic-link sign-in is not the same thing as a second factor after password authentication; describe the exact flow implemented in the report.
+- Supabase Row Level Security is the authority for data access. UI visibility is not a security boundary.
+- Role-gated policies in the original schema require JWT assurance level `aal2`; complete the TOTP challenge before database operations.
+- New Auth users must be created through Supabase Authentication (or a trusted server-side admin workflow), then provisioned in `profiles`. This client application intentionally does not contain a service-role key.
+- `phone_encrypted` in the original schema is only a placeholder. Do not store plaintext phone numbers in it. Real encryption requires a server-side endpoint/function and a separately managed encryption key.
+- The original schema does not implement a custom password pepper. Supabase Auth manages password hashing. The assignment's salt/pepper demonstration must be presented as a separate educational demonstration, not as a claim about Supabase's internal password storage.
+- Configuration snapshots are not full database backups. They contain department definitions and profile role mappings only. The restore RPC restores department names/codes only; it deliberately excludes profile role mappings, auth identities, and academic records. Downloaded JSON is a configuration export. Use Supabase managed backups for full database disaster recovery.
+- Automatic role-map restore is intentionally disabled to prevent accidental privilege escalation or administrator lockout. A database trigger also prevents demoting or deactivating the final active Super Admin.
+- Provider-level login history is available in Supabase Dashboard → Authentication → Logs. UniGuard does not mislabel academic audit events as login history.
+- Demo student identities are synthetic. Do not enter real student personal data until privacy, retention, encryption, authorization, and institutional approval requirements have been reviewed.
 
-## Deploy to Vercel
+## Main folders
 
-1. Create a new GitHub repository named `uniguard`.
-2. Push this folder to that repository.
-3. In Vercel, choose Add New → Project and import the `uniguard` repository.
-4. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` under Project Settings → Environment Variables.
-5. Deploy. Add the deployed domain to Supabase Authentication URL Configuration and redeploy if environment variables change.
+- `app/` — Next.js application and styling
+- `components/AuthGate.tsx` — Supabase Auth + TOTP gate
+- `lib/` — Supabase browser client
+- `supabase/schema.sql` — original initial schema (reference for a fresh installation only)
+- `supabase/migrations/` — additive upgrade scripts for an existing installation
 
-## Security design notes for the report
+## Current limitations
 
-- Supabase Auth manages password storage and password hashing for its users; its internal salt/hash implementation is not directly exposed in this application. Do not claim a custom pepper implementation is active. A pepper requires a server-side secret and a custom authentication design that applies it consistently at enrollment and verification; never expose it to browser code.
-- Sensitive columns such as `students.phone_encrypted` are placeholders for application-layer authenticated encryption. Do not store plaintext sensitive values in this column. Implement encryption with a server-only key (for example AES-256-GCM) before using it for real records.
-- The included SQL enables PostgreSQL Row Level Security and role-aware policies. Review and test every policy before production use. Initial role assignment must be performed by a trusted administrator.
-- Configuration snapshots are deliberately separate from academic business records. A restore workflow should only update allowlisted settings and role assignments, never students, staff, courses, registrations or auth identities. The schema includes snapshot and restore audit tables but not yet a complete restore UI/service.
-- Archive, scheduled backups, restore execution, SMS OTP, and complete admin CRUD still require implementation. No AWS integration is included, per project scope.
-
-## Demo dataset
-
-The dashboard's chart and KPI values are clearly sample/demo values. The initial student list is a small UI sample, not the required 50+ database records. Seed the Supabase database with at least 50 synthetic student records and 50 registrations before the final demonstration; do not use real student personal data.
-
-## Suggested Git commands
-
-```powershell
-git init
-git add .
-git commit -m "Build UniGuard university management web app"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/uniguard.git
-git push -u origin main
-```
+This is an academic project release, not a certified production university information system. It does not provide automated Auth user provisioning, provider-level login-log ingestion inside UniGuard, full Supabase backup orchestration, role-map restore, server-side field encryption, or a custom password-pepper authentication implementation. The user/role screen manages existing profile rows only. Confirm RLS policies, test with non-admin roles, run the migration in a non-production copy first, and complete institutional security review before real deployment.

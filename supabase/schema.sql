@@ -101,7 +101,31 @@ returns public.app_role language sql stable security definer set search_path=pub
 as $$ select role from public.profiles where id=auth.uid() and is_active=true $$;
 create or replace function public.has_any_role(allowed public.app_role[])
 returns boolean language sql stable security definer set search_path=public
-as $$ select coalesce(public.current_app_role() = any(allowed),false) $$;
+as $$ select coalesce(public.current_app_role() = any(allowed),false) and coalesce(auth.jwt() ->> 'aal' = 'aal2', false) $$;
+
+-- Require a verified second factor (AAL2) for all role-gated operations.
+-- UniGuard's application also blocks workspace access until TOTP verification succeeds.
+create or replace function public.set_updated_at() returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end; $$;
+create trigger profiles_set_updated_at before update on public.profiles for each row execute function public.set_updated_at();
+create trigger students_set_updated_at before update on public.students for each row execute function public.set_updated_at();
+
+-- Record academic data changes automatically. The function is SECURITY DEFINER so
+-- ordinary academic users do not need direct INSERT permission on audit_logs.
+create or replace function public.audit_academic_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare rec jsonb; entity text;
+begin
+  rec := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+  entity := coalesce(rec->>'id', rec->>'student_number', rec->>'staff_number', rec->>'course_code', 'unknown');
+  insert into public.audit_logs(actor_id, action, entity_type, entity_id, details)
+  values(auth.uid(), tg_op, tg_table_name, entity, jsonb_build_object('record', rec));
+  if tg_op = 'DELETE' then return old; else return new; end if;
+end; $$;
+create trigger students_audit after insert or update or delete on public.students for each row execute function public.audit_academic_change();
+create trigger staff_audit after insert or update or delete on public.staff for each row execute function public.audit_academic_change();
+create trigger courses_audit after insert or update or delete on public.courses for each row execute function public.audit_academic_change();
+create trigger registrations_audit after insert or update or delete on public.registrations for each row execute function public.audit_academic_change();
 
 alter table public.profiles enable row level security;
 alter table public.departments enable row level security;
